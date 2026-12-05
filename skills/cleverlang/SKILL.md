@@ -192,7 +192,8 @@ When turning a CleverLang app into a clean, distributable git repository:
    - Clean up the intermediate `$(BIN).c` right after `clever c --exe` so the working tree stays spotless.
 4. **Multi-stage `Dockerfile` (zero host toolchain required):**
    - **`builder` stage (`ubuntu:24.04`):** Install `ca-certificates clang curl git make python3 zstd`; install `elan` (`--default-toolchain none`); clone `cleverlang` at a pinned `ARG CLEVERLANG_REF=<sha>` into `/build/cleverlang` and run `lake build`; `COPY . /build/<app>` (preserving `../cleverlang/lib/std` relative path!); run `clever check`, `clever prove`, and `make all`.
-   - **`export` stage (`FROM scratch AS export`):** `COPY --from=builder` the built binaries so users can extract host binaries with `DOCKER_BUILDKIT=1 docker build --target export --output ./dist .`.
+   - **`export` stage (`FROM scratch AS export`):** `COPY --from=builder` the built Linux binaries (`DOCKER_BUILDKIT=1 docker build --target export --output ./dist .`).
+   - **`export-c` stage for macOS / older-glibc hosts:** Container binaries are Linux ELF (`exec format error` on macOS). Retain Clever's self-contained portable `*.c` in `builder` (e.g. `KEEP_C=1`), export them via `FROM scratch AS export-c`, and have `make docker-build` link them natively on non-Linux hosts with `$(CC) -O2 ./dist/<app>.c <host>.c -lpthread -o ./dist/<app>`. Add a `.dockerignore` (`.git`, `dist/`) so exports don't bust Docker's build cache.
    - **`runtime` stage (`ubuntu:24.04`):** Copy binaries into `/usr/local/bin/`, install any tiny runtime data (like `pci.ids`), set `ENV CLEVER_ROOT=/`, and configure `ENTRYPOINT`.
 5. **E2E Verification before shipping:**
    - Assert static JSON & rendered table parity between raw and `CLEVER_ROOT=/ ./<app>-sandbox`.
