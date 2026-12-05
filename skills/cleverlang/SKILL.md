@@ -134,8 +134,43 @@ These concrete patterns and compiler rules eliminate trial-and-error when one-sh
 7. **Borrow custom capabilities in `--caps=host` mode:** Passing or returning a non-`@world` `cap class` by value is disallowed under `--caps=host`. Always pass `&MyCap` or `&mut MyCap` (including in `partial fun main(io: Io, sys: &mut SysProbe): U8`).
 8. **Imports require `clever.toml`:** To `import std.*`, have a `clever.toml` in the project (or parent workspace) mapping `std = { path = "../cleverlang/lib/std" }`.
 
+### Packing Data-Heavy Assets in Pure CleverLang (Zero C)
+
+Do **not** drop down to C files just to embed large static datasets (templates, logos, presets, lookup tables, dictionaries). Although CleverLang does not yet support top-level heap constants (`const X: Bytes = b"..."`) or string arrays (`Array<String, N>`), both `const Array<U32, N>` and `b"..."` inside a function lower directly to **`static const uint8_t[]` segments in `.rodata`** — with **zero heap allocation and zero copy** when accessed (`return (uint8_t *)clv_d1_clv_bytes0;`).
+
+Use a **Packed `.rodata` Byte Blob + Fixed Primitive Index Table** in a `caps = []` subpackage:
+
+```clever
+// Flat primitive offset/metadata tables lower to `static const uint8_t[]` in `.rodata`
+const ITEM_NAME_OFF: Array<U32, 38> = [0u32, 9u32, 22u32 /* ... */]
+const ITEM_BODY_OFF: Array<U32, 38> = [0u32, 512u32, 1840u32 /* ... */]
+
+// Returning a `b"..."` literal lowers to a direct `.rodata` pointer (zero malloc, zero memcpy)
+fun itemNamesBlob(): Bytes { b"all.jsoncarchey.jsonc..." }
+fun itemBodiesBlob(): Bytes { b"{...}{...}..." }
+
+// O(1) slice access directly out of `.rodata`
+fun itemBody(idx: U64): String {
+  val off = ITEM_BODY_OFF[idx].toU64()
+  val len = ITEM_BODY_OFF[idx + 1u64].toU64() - off
+  val blob = itemBodiesBlob()
+  fromUtf8Lossy(blob.sub(off, len).toBuf())
+}
+```
+
+**Practical rules of thumb for data-heavy `.clvr` files:**
+1. **Pack strings contiguously into 1–2 `fun ...Blob(): Bytes { b"..." }` functions** rather than hundreds of separate functions — keeps compile times fast (<1 s for ~550 KB) and keeps `clever.lock` compact (~6–10 `def` entries instead of 500+).
+2. **Use flat `const Array<U32, N>` / `Array<U16, N>` offset & metadata tables** instead of `Array<String, N>` (unsupported) or runtime `StringList` construction (allocates every startup).
+3. **Prefer `b"..."` string literals over byte-by-byte `const Array<U8, 500000> = [65u8, ...]`** — `b"..."` parses ~4× faster in the compiler and produces the exact same `.rodata` segment.
+4. **For fast key/alias lookups**, emit sorted keys into the blob + a flat `const Array<U32, N>` of `(key_off, key_len, target_idx)` triples so lookups run in O(log N) over `.rodata` with zero heap allocations.
+5. **Isolate asset tables in a `caps = []` subpackage** — statically guarantees zero `extern`/zero `unsafe`, works on WASM/JS/model backends without `--link`, and pins the data hashes inside `clever.lock`.
+
 ### Clean Host C Interop (`cap class` + `--caps=host --link`)
 
+- **Keep C host shims as thin as possible — never bloat C with logic that belongs in CleverLang:**
+  - **Move all parsing, formatting, and pure logic into CleverLang** (ideally in `caps = []` subpackages): file/text parsing (`/etc/os-release`, `/proc/*`, `/sys/*`, `/etc/resolv.conf`, INI/property files, XML/plist parsing, JSON encoding/decoding), environment variable inspection (`Args`), filtering, sorting, and rendering.
+  - **Keep C strictly limited to kernel syscalls and OS framework FFI** that CleverLang's standard `Io` capability cannot express (e.g., `sysctl`/`sysctlbyname`, Mach `host_statistics64`, `statvfs`/`getmntinfo`, `getifaddrs`, `ioctl`, `isatty`/`ttyname`, `getpwuid`/`gethostname`, `libproc`, `clock_gettime(CLOCK_MONOTONIC)`, directory enumeration, `dlopen` of platform frameworks like CoreFoundation/IOKit/CoreGraphics).
+  - Return small raw values or flat buffers/key-value payloads from C, and parse/format them in memory-safe, borrow-checked CleverLang.
 - Declare a pure `data SysModel(val ops: U64)` with model methods matching every `extern fun` in `cap class SysProbe models SysModel`. This lets `clever check`, `clever prove`, and deterministic model-mode builds (`clever c app.clvr --exe`) work with zero C.
 - **Exact C ABI for non-`@world` `cap class` under `--caps=host`:**
   - The `&this`/`&mut this` receiver is erased.
