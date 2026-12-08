@@ -21,7 +21,7 @@ npx skills add xlab/cleverlang-skill -a codex
 ## What's Inside
 
 - [`skills/cleverlang/SKILL.md`](skills/cleverlang/SKILL.md):
-  1. **Bootstrap & Book Map** — cloning `cleverlang`, installing Lean 4 via `elan`, building with `lake build`, and navigating `docs/book/` and `lib/std/`.
+  1. **Install, Update & Book Map** — quick toolchain install via `pkg.cleverlang.org/install.sh`, updating with `clever toolchain update`, optional Lean 4 source build, and cloning `cleverlang` for `docs/book/` and `lib/std/` references.
   2. **Building, Laws & Sandboxing** — core CLI workflow, isolating verified pure subpackages with `caps = []` + `clever lock`, and kernel-enforced `--sandbox` / `--print-sandbox` policies (Landlock + seccomp / Seatbelt + `CLEVER_ROOT`).
   3. **Field-Tested Patterns & Gotchas** — borrow-checker and syntax rules, `cap class` C host ABI (`--caps=host --link`).
   4. **Distribution Playbook** — named `clever.toml` + `clever.lock`, `.gitignore`, `Makefile`, multi-stage `Dockerfile` (with `FROM scratch AS export` for zero-host-toolchain binary builds), E2E parity/sandbox verification, and `README.md`.

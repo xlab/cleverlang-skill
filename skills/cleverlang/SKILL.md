@@ -1,18 +1,34 @@
 ---
 name: cleverlang
-description: Bootstrap CleverLang from source with Lean 4, write and formally verify CleverLang programs (`clever check`, `clever prove`, `clever lock`), integrate POSIX/C host capabilities (`--caps=host --link`), run under kernel sandboxes (`--sandbox`, `--print-sandbox`), and package standalone CLI tools with Makefile, multi-stage Dockerfile, and README. Use when building, porting, proving, benchmarking, or distributing CleverLang apps or libraries.
+description: Install or update the CleverLang toolchain (or build from source with Lean 4), write and formally verify CleverLang programs (`clever check`, `clever prove`, `clever lock`), integrate POSIX/C host capabilities (`--caps=host --link`), run under kernel sandboxes (`--sandbox`, `--print-sandbox`), and package standalone CLI tools with Makefile, multi-stage Dockerfile, and README. Use when building, porting, proving, benchmarking, or distributing CleverLang apps or libraries.
 license: 0BSD
 ---
 
 # CleverLang Development & Distribution Playbook
 
-Equip yourself to bootstrap CleverLang on a host machine, one-shot verified native CLI apps, run them inside Clever's kernel sandbox, and package them as clean, reproducible repositories.
+Equip yourself to install or update CleverLang on a host machine, one-shot verified native CLI apps, run them inside Clever's kernel sandbox, and package them as clean, reproducible repositories.
 
 ---
 
-## 1. Bootstrap CleverLang & Read the Book (Host Machine)
+## 1. Install CleverLang & Read the Book
 
-CleverLang's compiler is written in core Lean 4 (no Mathlib). On Linux (and non-Apple-Silicon hosts without prebuilt releases), build from source:
+### Quick Install & Update (Recommended)
+
+Most users do **not** need to build the compiler from scratch. Install the prebuilt toolchain and CLI tools with:
+
+```sh
+curl -fsSL https://pkg.cleverlang.org/install.sh | sh
+```
+
+Already have the `clever` binary installed? Update to the latest version:
+
+```sh
+clever toolchain update
+```
+
+### Build from Source (Optional)
+
+CleverLang's compiler is written in core Lean 4 (no Mathlib). Only build from source if you need an unreleased commit, want to hack on the compiler, or are on a platform without prebuilt binaries:
 
 ```sh
 # 1. Clone CleverLang
@@ -35,7 +51,7 @@ lake build
 
 ### The Book & Reference Map (Read Only What You Need)
 
-All official documentation lives inside the cloned `cleverlang` repository:
+Even when using the quick installer, cloning the `cleverlang` repository (`git clone https://github.com/cleverlang/cleverlang`) is still beneficial — all official documentation, specs, prelude definitions, and standard library sources live inside it:
 
 | Path | What to read it for |
 |---|---|
@@ -57,18 +73,17 @@ All official documentation lives inside the cloned `cleverlang` repository:
 ### Core Commands
 
 ```sh
-CLEVER=../cleverlang/.lake/build/bin/clever
-
-"$CLEVER" check app.clvr                                    # Type, borrow, effect & secrecy check
-"$CLEVER" prove mod.clvr -o mod.proofs.json                 # Prove laws (`proof by bv` uses Clever's SAT/LRAT kernel)
-"$CLEVER" laws mod.clvr --cex                               # Find concrete counterexamples for broken laws
-"$CLEVER" trust mod.clvr --use-proofs mod.proofs.json       # Inspect proven vs checked vs assumed vs trusted
-"$CLEVER" c app.clvr --exe -o app                           # Compile standalone native binary (model mode)
-"$CLEVER" c app.clvr --exe --caps=host --link host.c -o app # Compile with custom host C capability backend
-"$CLEVER" c app.clvr --exe --print-sandbox                  # Inspect statically derived kernel sandbox policy
-"$CLEVER" c app.clvr --exe --sandbox -o app-sandbox         # Embed Landlock+seccomp (Linux) / Seatbelt (macOS)
-"$CLEVER" lock . --accept                                   # Write cryptographic dependency trust-surface lockfile
-"$CLEVER" lock .                                            # Verify clever.lock is up to date (CI check)
+# Uses `clever` on PATH (from install.sh), or `../cleverlang/.lake/build/bin/clever` if built from source
+clever check app.clvr                                    # Type, borrow, effect & secrecy check
+clever prove mod.clvr -o mod.proofs.json                 # Prove laws (`proof by bv` uses Clever's SAT/LRAT kernel)
+clever laws mod.clvr --cex                               # Find concrete counterexamples for broken laws
+clever trust mod.clvr --use-proofs mod.proofs.json       # Inspect proven vs checked vs assumed vs trusted
+clever c app.clvr --exe -o app                           # Compile standalone native binary (model mode)
+clever c app.clvr --exe --caps=host --link host.c -o app # Compile with custom host C capability backend
+clever c app.clvr --exe --print-sandbox                  # Inspect statically derived kernel sandbox policy
+clever c app.clvr --exe --sandbox -o app-sandbox         # Embed Landlock+seccomp (Linux) / Seatbelt (macOS)
+clever lock . --accept                                   # Write cryptographic dependency trust-surface lockfile
+clever lock .                                            # Verify clever.lock is up to date (CI check)
 ```
 
 ### Isolate Verified Pure Logic in a Zero-Capability Subpackage
@@ -226,7 +241,7 @@ When turning a CleverLang app into a clean, distributable git repository:
    - Provide `all` (`build` + `sandbox`), `check` (`clever check` + `clever lock .`), `prove`, `lock`, `print-sandbox`, `test`, `bench`, `install` (`PREFIX`/`DESTDIR`), `uninstall`, `docker-build`, and `clean`.
    - Clean up the intermediate `$(BIN).c` right after `clever c --exe` so the working tree stays spotless.
 4. **Multi-stage `Dockerfile` (zero host toolchain required):**
-   - **`builder` stage (`ubuntu:24.04`):** Install `ca-certificates clang curl git make python3 zstd`; install `elan` (`--default-toolchain none`); clone `cleverlang` at a pinned `ARG CLEVERLANG_REF=<sha>` into `/build/cleverlang` and run `lake build`; `COPY . /build/<app>` (preserving `../cleverlang/lib/std` relative path!); run `clever check`, `clever prove`, and `make all`.
+   - **`builder` stage (`ubuntu:24.04`):** Install `ca-certificates clang curl git make python3 zstd`; install CleverLang via `curl -fsSL https://pkg.cleverlang.org/install.sh | sh` (or install `elan` + `lake build` at a pinned `ARG CLEVERLANG_REF=<sha>` if building from source); if your project depends on `std = { path = "../cleverlang/lib/std" }`, clone `cleverlang` into `/build/cleverlang` and `COPY . /build/<app>` to preserve the relative path; run `clever check`, `clever prove`, and `make all`.
    - **`export` stage (`FROM scratch AS export`):** `COPY --from=builder` the built Linux binaries (`DOCKER_BUILDKIT=1 docker build --target export --output ./dist .`).
    - **`export-c` stage for macOS / older-glibc hosts:** Container binaries are Linux ELF (`exec format error` on macOS). Retain Clever's self-contained portable `*.c` in `builder` (e.g. `KEEP_C=1`), export them via `FROM scratch AS export-c`, and have `make docker-build` link them natively on non-Linux hosts with `$(CC) -O2 ./dist/<app>.c <host>.c -lpthread -o ./dist/<app>`. Add a `.dockerignore` (`.git`, `dist/`) so exports don't bust Docker's build cache.
    - **`runtime` stage (`ubuntu:24.04`):** Copy binaries into `/usr/local/bin/`, install any tiny runtime data (like `pci.ids`), set `ENV CLEVER_ROOT=/`, and configure `ENTRYPOINT`.
